@@ -1,20 +1,332 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>LightProgrammer</title><style>
 :root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:#101113;color:#eee}*{box-sizing:border-box}body{margin:0;padding:20px}main{max-width:650px;margin:auto}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:23px;margin:0}small,label{color:#a5a8ad;font-size:12px;letter-spacing:.8px}button,a.button{font:inherit;min-height:48px;border:1px solid #41454c;border-radius:8px;background:#25282d;color:#eee;padding:12px;text-decoration:none;text-align:center;cursor:pointer}button:disabled{opacity:.4;cursor:default}nav{display:flex;gap:8px;margin:24px 0 0}nav button{flex:1}nav button.active{background:#3b424c}section{border-top:1px solid #36383d;padding:22px 0}h2{font-size:18px;margin:0 0 16px}p{line-height:1.6;color:#b9bdc4;font-size:14px}.full{width:100%;margin:8px 0}.good{color:#9ce4b4}.bad{color:#ffb3a9}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#191b20;padding:14px;border-radius:8px;min-height:130px;font-size:13px;line-height:1.6}footer{border-top:1px solid #36383d;padding-top:14px;color:#92969e;font-size:12px;line-height:1.6}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}input{width:100%;font:inherit;background:#191b20;color:white;border:1px solid #41454c;padding:12px;border-radius:8px}#state{margin:16px 0;overflow-wrap:anywhere}a.button{display:block}
-</style></head><body><main><header><div><h1>LightProgrammer</h1><small>FIELD TEST · WEB 0.1</small></div><button id="connect">CONNECT</button></header><p id="state" role="status">Disconnected</p><nav><button class="active" data-tab="rdm">RDM</button><button data-tab="log">LOG</button><button data-tab="update">UPDATE</button></nav><section id="rdm"><h2>Connection test</h2><button class="full" id="ping" disabled>PING</button><pre id="response">No response yet.</pre><h2>Fixture control</h2><p>RDM remote commands are not enabled in firmware 1.2.0.</p><div class="grid"><button disabled>SCAN</button><button disabled>GET INFO</button><button disabled>GET ADDR</button><button disabled>SET &amp; VERIFY</button></div></section><section id="log" hidden><h2>Test log</h2><button class="full" id="read" disabled>READ LOG</button><pre id="logs">No log data.</pre><button class="full" id="copy" disabled>COPY LOG</button></section><section id="update" hidden><h2>Firmware update</h2><p>Disconnect before opening the tested BLEOTA updater. This page does not write firmware.</p><a class="button" id="updater" href="https://gb88.github.io/BLEOTA/">OPEN OTA UPDATER</a></section><footer>REAL BLE TEST · No simulated device data. Firmware 1.2.0 expected. Use Bluefy on iPhone / iPad.</footer></main><script>
+
+.fixture{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin:0 0 16px}
+.fixture dt{color:#b9bdc4}.fixture dd{margin:0;overflow-wrap:anywhere}
+</style></head>
+<body>
+<main>
+  <header><div><h1>LightProgrammer</h1><small>FIELD TEST · WEB 0.2</small></div><button id="connect">CONNECT</button></header>
+  <p id="state" role="status">Disconnected</p>
+  <nav><button class="active" data-tab="rdm">RDM</button><button data-tab="log">LOG</button><button data-tab="update">UPDATE</button></nav>
+  <section id="rdm">
+    <h2>Connection test</h2>
+    <div class="grid"><button id="ping" disabled>PING</button><button id="status" disabled>STATUS</button></div>
+    <pre id="response">No response yet.</pre>
+    <h2>Fixture control</h2>
+    <dl class="fixture">
+      <dt>Devices found</dt><dd id="count">—</dd>
+      <dt>Fixture UID</dt><dd id="uid">—</dd>
+      <dt>DMX footprint</dt><dd id="footprint">—</dd>
+      <dt>Current address</dt><dd id="current">—</dd>
+      <dt>Device target</dt><dd id="device-target">—</dd>
+      <dt>RDM status</dt><dd id="rdm-status">—</dd>
+    </dl>
+    <div class="grid">
+      <button id="scan" disabled>SCAN</button>
+      <button id="info" disabled>GET INFO</button>
+      <button id="address" disabled>GET ADDR</button>
+    </div>
+    <p><label for="target">TARGET ADDRESS</label></p>
+    <input id="target" type="number" inputmode="numeric" min="1" max="512" step="1" disabled>
+    <button id="apply" class="full" disabled>SET &amp; VERIFY</button>
+  </section>
+  <section id="log" hidden>
+    <h2>Test log</h2><button class="full" id="read" disabled>READ LOG</button>
+    <pre id="logs">No log data.</pre><button class="full" id="copy" disabled>COPY LOG</button>
+  </section>
+  <section id="update" hidden>
+    <h2>Firmware update</h2>
+    <p>Disconnect and restart the CoreS3. On the startup screen, hold HOLD HERE FOR OTA for one second. Connect to LightProgrammer OTA in the updater. The update service has no authentication. Reset the CoreS3 to return to RDM mode.</p>
+    <a class="button" id="updater" href="https://gb88.github.io/BLEOTA/">OPEN OTA UPDATER</a>
+  </section>
+  <footer>Firmware 1.3.0 · Use Bluefy on iPhone / iPad.</footer>
+</main>
+<script>
 'use strict';
-const $=id=>document.getElementById(id);
-const OTA='00008018-0000-1000-8000-00805f9b34fb', SERVICE='4fafc201-1fb5-459e-8fcc-c5c9c331914b', LOG='beb5483e-36e1-4688-b7f5-ea07361b26a8', CMD='beb5483e-36e1-4688-b7f5-ea07361b26a9', RESP='beb5483e-36e1-4688-b7f5-ea07361b26aa';
-let device=null, command=null, response=null, logChar=null, ready=false,busy=false;
-const decoder=new TextDecoder();
-function status(s,kind=''){ $('state').textContent=s; $('state').className=kind; }
-function sync(){ $('connect').textContent=ready?'DISCONNECT':'CONNECT'; $('connect').disabled=busy; $('ping').disabled=!ready||busy; $('read').disabled=!ready||busy; }
-function disconnected(){ready=false;command=response=logChar=null;status('Disconnected');sync();}
-async function work(fn){if(busy)return;busy=true;sync();try{await fn();}catch(e){status('Error: '+(e.message||e),'bad');}finally{busy=false;sync();}}
-$('connect').onclick=()=>work(async()=>{if(ready){device.gatt.disconnect();disconnected();return;}if(!navigator.bluetooth)throw Error('Web Bluetooth unavailable. Open this HTTPS page in Bluefy.');if(device?.gatt?.connected)device.gatt.disconnect();status('Selecting device…');try{device=await navigator.bluetooth.requestDevice({filters:[{services:[OTA]}],optionalServices:[SERVICE]});device.addEventListener('gattserverdisconnected',disconnected);const server=await device.gatt.connect();const service=await server.getPrimaryService(SERVICE);command=await service.getCharacteristic(CMD);response=await service.getCharacteristic(RESP);logChar=await service.getCharacteristic(LOG);ready=true;status('Connected · '+(device.name||'BLE device'),'good');}catch(e){if(device?.gatt?.connected)device.gatt.disconnect();disconnected();throw e;}});
-$('ping').onclick=()=>work(async()=>{if(!ready)return;$('response').textContent='Sending PING…';try{const data=new TextEncoder().encode('PING');if(typeof command.writeValueWithResponse==='function')await command.writeValueWithResponse(data);else await command.writeValue(data);const result=decoder.decode(await response.readValue());$('response').textContent=result;status(result==='PONG'?'PING / PONG OK':'Unexpected response: '+result,result==='PONG'?'good':'bad');}catch(e){$('response').textContent='Read/write failed';throw e;}});
-$('read').onclick=()=>work(async()=>{if(!ready)return;const data=decoder.decode(await logChar.readValue());$('logs').textContent=data||'(Empty log)';$('copy').disabled=!data;status('Log received','good');});
-$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('logs').textContent);status('Log copied','good');}catch(e){const r=document.createRange();r.selectNodeContents($('logs'));const s=window.getSelection();s.removeAllRanges();s.addRange(r);status('Log selected. Use Copy.');}};
-$('updater').onclick=e=>{if(busy){e.preventDefault();status('Operation in progress.');return;}if(device?.gatt?.connected)device.gatt.disconnect();};
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x===b));['rdm','log','update'].forEach(t=>$(t).hidden=t!==b.dataset.tab);});sync();
-</script></body></html>
+
+const $ = id => document.getElementById(id);
+const SERVICE = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
+const LOG = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
+const CMD = 'beb5483e-36e1-4688-b7f5-ea07361b26a9';
+const RESP = 'beb5483e-36e1-4688-b7f5-ea07361b26aa';
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+let link = null;
+let connecting = false;
+let busy = false;
+let fixture = null;
+let logText = '';
+
+function status(message, kind = '') {
+  $('state').textContent = message;
+  $('state').className = kind;
+}
+
+function validAddress(value) {
+  return Number.isInteger(value) && value >= 1 && value <= 512;
+}
+
+function canEditTarget(state) {
+  return state?.dmx && state.count === 1 && validAddress(state.footprint) && validAddress(state.current);
+}
+
+function sync() {
+  const ready = Boolean(link?.ready);
+  const available = ready && !busy;
+  const single = available && fixture?.count === 1 && fixture.dmx;
+  const targetReady = available && canEditTarget(fixture);
+  const target = Number($('target').value);
+  $('connect').textContent = link ? 'DISCONNECT' : 'CONNECT';
+  $('connect').disabled = connecting && !link;
+  $('ping').disabled = $('status').disabled = $('read').disabled = !available;
+  $('scan').disabled = !available || !fixture?.dmx;
+  $('info').disabled = $('address').disabled = !single;
+  $('target').disabled = !targetReady;
+  $('apply').disabled = !targetReady || !validAddress(target) || target > Number($('target').max);
+  $('copy').disabled = !logText;
+}
+
+function showFixture(state) {
+  fixture = state;
+  $('count').textContent = state?.count >= 0 ? state.count : '—';
+  $('uid').textContent = state?.uid || '—';
+  $('footprint').textContent = state?.footprint >= 0 ? state.footprint : '—';
+  $('current').textContent = state?.current || '—';
+  $('device-target').textContent = state?.target || '—';
+  $('rdm-status').textContent = state?.status || '—';
+  $('target').max = state?.footprint > 0 ? 513 - state.footprint : 512;
+  $('target').value = state?.target || '';
+  sync();
+}
+
+function closeLink(session) {
+  if (link !== session) return;
+  link = null;
+  session.abort.abort();
+  session.device.removeEventListener('gattserverdisconnected', session.onDisconnect);
+  if (session.device.gatt.connected) session.device.gatt.disconnect();
+  showFixture(null);
+}
+
+function disconnected(session) {
+  if (link !== session) return;
+  const uncertain = session.applying;
+  closeLink(session);
+  const message = uncertain ? 'Disconnected during APPLY. Reconnect and read the fixture address.' : 'Disconnected';
+  $('response').textContent = message;
+  status(message, uncertain ? 'bad' : '');
+}
+
+function bounded(session, milliseconds, run) {
+  const signal = session.abort.signal;
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error('Disconnected'));
+      return;
+    }
+    const onAbort = () => finish(reject, new Error('Disconnected'));
+    const timer = setTimeout(() => finish(reject, new Error('Bluetooth response timed out')), milliseconds);
+    function finish(callback, value) {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      callback(value);
+    }
+    signal.addEventListener('abort', onAbort, {once: true});
+    Promise.resolve().then(run).then(value => finish(resolve, value), error => finish(reject, error));
+  });
+}
+
+function parseReply(value) {
+  try {
+    const reply = JSON.parse(decoder.decode(value));
+    if (reply?.v === 1 && typeof reply.fw === 'string' && typeof reply.id === 'string' &&
+        typeof reply.ok === 'boolean' && typeof reply.message === 'string' && reply.state) {
+      return reply;
+    }
+  } catch {
+    // An old firmware or an incomplete read provides no protocol reply.
+  }
+  return null;
+}
+
+async function send(session, command, milliseconds = 4000) {
+  const id = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0');
+  const data = encoder.encode(id + ' ' + command);
+  return bounded(session, milliseconds, async () => {
+    if (session.abort.signal.aborted) throw new Error('Disconnected');
+    if (typeof session.command.writeValueWithResponse === 'function') {
+      await session.command.writeValueWithResponse(data);
+    } else {
+      await session.command.writeValue(data);
+    }
+    while (!session.abort.signal.aborted) {
+      const reply = parseReply(await session.response.readValue());
+      if (reply?.id === id) return reply;
+      await new Promise(resolve => setTimeout(resolve, 120));
+    }
+    throw new Error('Disconnected');
+  });
+}
+
+function acceptReply(reply) {
+  showFixture(reply.state);
+  $('response').textContent = reply.message;
+  status(reply.message, reply.ok ? 'good' : 'bad');
+  return reply.ok;
+}
+
+async function connect() {
+  if (link) {
+    disconnected(link);
+    return;
+  }
+  if (connecting) return;
+  if (!navigator.bluetooth) {
+    status('Web Bluetooth unavailable. Open this HTTPS page in Bluefy.', 'bad');
+    return;
+  }
+  connecting = true;
+  sync();
+  status('Selecting device…');
+  let session;
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{services: [SERVICE]}, {name: 'LightProgrammer'}],
+      optionalServices: [SERVICE]
+    });
+    session = {device, abort: new AbortController(), ready: false, applying: false};
+    session.onDisconnect = () => disconnected(session);
+    link = session;
+    logText = '';
+    $('logs').textContent = 'No log data.';
+    sync();
+    device.addEventListener('gattserverdisconnected', session.onDisconnect);
+    status('Connecting…');
+    const server = await bounded(session, 12000, async () => {
+      const connection = await device.gatt.connect();
+      if (link !== session && link?.device !== device) connection.disconnect();
+      return connection;
+    });
+    await bounded(session, 8000, async () => {
+      const service = await server.getPrimaryService(SERVICE);
+      session.command = await service.getCharacteristic(CMD);
+      session.response = await service.getCharacteristic(RESP);
+      session.log = await service.getCharacteristic(LOG);
+    });
+    const initial = parseReply(await bounded(session, 4000, () => session.response.readValue()));
+    if (!initial) throw new Error('Web 0.2 requires firmware 1.3.0. Use Web 0.1 with firmware 1.2.0.');
+    const reply = await send(session, 'STATUS');
+    if (link !== session) return;
+    if (!reply.ok) throw new Error(reply.message);
+    session.ready = true;
+    showFixture(reply.state);
+    $('response').textContent = reply.message;
+    status('Connected · FW ' + reply.fw, 'good');
+  } catch (error) {
+    if (!session || link === session) {
+      if (session) closeLink(session);
+      $('response').textContent = 'No live response.';
+      status(error.message || String(error), 'bad');
+    }
+  } finally {
+    connecting = false;
+    sync();
+  }
+}
+
+async function work(action) {
+  const session = link;
+  if (busy || !session?.ready) return;
+  busy = true;
+  sync();
+  try {
+    await action(session);
+  } catch (error) {
+    if (link !== session) return;
+    const message = session.applying
+      ? 'APPLY result unknown. Reconnect and read the fixture address. ' + error.message
+      : error.message || String(error);
+    closeLink(session);
+    $('response').textContent = message;
+    status(message, 'bad');
+  } finally {
+    busy = false;
+    sync();
+  }
+}
+
+$('connect').onclick = connect;
+for (const [id, command, timeout] of [
+  ['ping', 'PING'], ['status', 'STATUS'], ['scan', 'SCAN', 30000],
+  ['info', 'GET_INFO'], ['address', 'GET_ADDR']
+]) {
+  $(id).onclick = () => work(async session => {
+    status(command + '…');
+    $('response').textContent = 'Waiting for ' + command + '…';
+    const reply = await send(session, command, timeout);
+    if (link === session) acceptReply(reply);
+  });
+}
+$('target').oninput = sync;
+$('apply').onclick = () => work(async session => {
+  const target = Number($('target').value);
+  if (!canEditTarget(fixture) || !validAddress(target) || target > Number($('target').max)) return;
+  status('Setting target…');
+  $('response').textContent = 'Waiting for target acknowledgement…';
+  const staged = await send(session, 'TARGET:' + target);
+  if (link !== session || !acceptReply(staged)) return;
+  if (staged.state.target !== target || !staged.state.canApply) {
+    throw new Error('Unexpected target acknowledgement');
+  }
+  session.applying = true;
+  status('Applying and reading back…');
+  $('response').textContent = 'Waiting for RDM verification…';
+  const result = await send(session, 'APPLY', 35000);
+  if (link !== session) return;
+  if (result.ok && (result.message !== 'VERIFY OK' || result.state.current !== target ||
+                    result.state.target !== target)) {
+    throw new Error('Unexpected verification response');
+  }
+  session.applying = false;
+  acceptReply(result);
+});
+$('read').onclick = () => work(async session => {
+  status('Reading log…');
+  const data = await bounded(session, 6000, () => session.log.readValue());
+  if (link !== session) return;
+  logText = decoder.decode(data);
+  $('logs').textContent = logText || '(Empty log)';
+  status('Log received', 'good');
+});
+$('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(logText);
+    status('Log copied', 'good');
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents($('logs'));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    status('Log selected. Use Copy.');
+  }
+};
+$('updater').onclick = event => {
+  if (busy || connecting) {
+    event.preventDefault();
+    return;
+  }
+  if (link) disconnected(link);
+};
+document.querySelectorAll('nav button').forEach(button => {
+  button.onclick = () => {
+    document.querySelectorAll('nav button').forEach(item => item.classList.toggle('active', item === button));
+    for (const tab of ['rdm', 'log', 'update']) $(tab).hidden = tab !== button.dataset.tab;
+  };
+});
+sync();
+</script>
+</body>
+</html>
